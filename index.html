@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OEB · Pointage des chantiers · tableau de bord</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#E01020">
+<link rel="stylesheet" href="assets/style.css?v=4">
+</head>
+<body>
+<div class="demo"><b>Démonstration</b> · ouvriers, horaires et taux journaliers d'exemple · les pointages faits sur la page de pointage s'ajoutent en direct</div>
+<header class="top"><div class="wrap">
+  <img class="logo" src="assets/Logo_OEB.png" alt="OEB Open Eyes eBusiness">
+  <div style="text-align:right"><div class="eyebrow">Administration · chantiers</div><div class="sub" id="maj"></div></div>
+</div></header>
+
+<div class="wrap">
+  <section class="hero">
+    <div><h1>Qui est sur le chantier, et depuis quand</h1><p id="lead"></p></div>
+    <div class="actions">
+      <a class="btn btn-r" href="pointer.html" data-ic="phone">Page de pointage</a>
+      <button class="btn btn-l" id="exp" data-ic="download">Feuille de la semaine</button>
+    </div>
+  </section>
+</div>
+<nav class="filters"><div class="wrap" id="filt"></div></nav>
+
+<div class="wrap">
+  <section class="kpis" id="kpis"></section>
+
+  <section class="grid3" id="sites"></section>
+
+  <section class="grid2">
+    <div class="card">
+      <div class="sec-h"><h2>Pointages du jour</h2><span class="muted" style="font-size:13px" id="day-l"></span></div>
+      <div class="tbl"><table id="today"></table></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card">
+        <div class="sec-h"><h2>À traiter</h2></div>
+        <div id="alerts"></div>
+      </div>
+      <div class="card" style="padding-top:20px">
+        <div class="wa-h"><div class="av">CT</div><div><b style="font-size:14px">Conducteur de travaux</b><div style="font-size:11.5px;opacity:.8">Récapitulatif envoyé chaque soir à 18 h 00</div></div></div>
+        <div class="wa" style="border-radius:0 0 14px 14px;margin:0 -20px -20px" id="wa"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid2">
+    <div class="card"><div class="sec-h"><h2>Présents par jour</h2><span class="muted" style="font-size:13px">semaine en cours</span></div><div class="chart"><canvas id="c1"></canvas></div></div>
+    <div class="card"><div class="sec-h"><h2>Coût de main-d'œuvre par jour</h2><span class="muted" style="font-size:13px">FCFA, taux d'exemple</span></div><div class="chart"><canvas id="c2"></canvas></div></div>
+  </section>
+
+  <section class="card" style="margin-bottom:16px">
+    <div class="sec-h"><h2>Heures de la semaine par personne</h2><span class="muted" style="font-size:13px" id="wk-l"></span></div>
+    <div class="tbl"><table id="week"></table></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <div class="sec-h"><h2>Le lien envoyé aux équipes</h2></div>
+      <p class="muted" style="font-size:13.5px;margin-bottom:12px">Un lien par chantier, épinglé dans le groupe WhatsApp de l'équipe. Pas d'application à installer : l'ouvrier ouvre, choisit son nom, valide.</p>
+      <div id="links" style="display:grid;gap:8px"></div>
+    </div>
+    <div class="card">
+      <div class="sec-h"><h2>Règles appliquées</h2></div>
+      <div style="display:grid;gap:10px;font-size:13.5px" id="rules"></div>
+      <button class="btn btn-l" style="margin-top:16px" id="reset" data-ic="refresh">Effacer mes pointages de test</button>
+    </div>
+  </section>
+</div>
+<footer>OEB · Open Eyes eBusiness SARL · Cocody Angré, Abidjan · Démonstration</footer>
+<div class="toast" id="toast"></div>
+
+<script src="assets/chart.umd.min.js"></script>
+<script src="assets/icons.js?v=4"></script>
+<script src="assets/data.js?v=4"></script>
+<script>
+const O = OEB, $ = id => document.getElementById(id);
+let F = 'ALL', charts = [];
+const C = { SAL: '#E01020', ELI: '#F0A838', TOU: '#4E4C55' };
+const ini = n => n.split(/[\s-]/).filter(Boolean).map(x => x[0]).slice(0, 2).join('').toUpperCase();
+const toast = t => { const e = $('toast'); e.textContent = t; e.classList.add('on'); setTimeout(() => e.classList.remove('on'), 2200); };
+const chName = id => O.CHANTIERS.find(c => c.id === id).nom;
+const keep = r => F === 'ALL' || r.ch === F;
+
+$('filt').innerHTML = [['ALL', 'Tous les chantiers']].concat(O.CHANTIERS.map(c => [c.id, c.nom])).map(([k, l]) => '<button class="chip" data-f="' + k + '">' + l + '</button>').join('');
+document.querySelectorAll('.chip').forEach(b => b.onclick = () => { F = b.dataset.f; draw(); });
+
+function status(r) {
+  if (!r.present) return '<span class="tag t-abs">Absent</span>';
+  const t = [];
+  if (r.alertes.length) t.push('<span class="tag t-alert">' + ic('alert') .replace('class="i "', 'class="i" style="width:13px;height:13px"') + 'Hors périmètre</span>');
+  if (r.retard) t.push('<span class="tag t-late">Retard ' + r.retard + ' min</span>');
+  if (!t.length) t.push('<span class="tag t-ok">À l\'heure</span>');
+  return t.join(' ');
+}
+
+function draw() {
+  document.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b.dataset.f === F));
+  const all = O.all(), ref = O.refDay(), rk = O.dkey(ref), days = O.weekDays();
+  const rows = O.feuille(rk, all).filter(keep);
+  const realToday = O.loadReal().filter(p => p.jour === rk).length;
+  const now = new Date();
+  $('maj').textContent = 'Mis à jour à ' + O.pad(now.getHours()) + ':' + O.pad(now.getMinutes());
+  $('day-l').textContent = O.dLong(ref);
+  const pres = rows.filter(r => r.present), late = rows.filter(r => r.retard), abs = rows.filter(r => !r.present), al = rows.filter(r => r.alertes.length);
+  const cost = pres.reduce((s, r) => s + r.cout, 0);
+  $('lead').textContent = (O.isToday(ref) ? 'Aujourd\'hui, ' : 'Dernier jour ouvré, ') + O.dLong(ref) + ' : ' + pres.length + ' personnes pointées sur ' + rows.length + (F === 'ALL' ? ' dans les trois chantiers' : ' à ' + chName(F)) + (realToday ? ', dont ' + realToday + ' pointage' + (realToday > 1 ? 's' : '') + ' fait' + (realToday > 1 ? 's' : '') + ' depuis la page' : '') + '.';
+
+  const K = [['users', '', pres.length + '<span class="muted" style="font-size:15px"> / ' + rows.length + '</span>', 'Présents'], ['clock', 'o', late.length, 'En retard (après ' + O.hmShort(O.HORAIRE.debut + O.HORAIRE.tolerance) + ')'], ['userx', 'g', abs.length, 'Absents, non pointés'], ['alert', '', al.length, 'Hors périmètre'], ['coins', 'v', O.fcfa(cost), 'Main-d\'œuvre du jour']];
+  $('kpis').innerHTML = K.map(k => '<div class="kpi"><div class="ic ' + k[1] + '">' + ic(k[0]) + '</div><div class="v">' + k[2] + '</div><div class="l">' + k[3] + '</div></div>').join('');
+
+  $('sites').innerHTML = O.CHANTIERS.filter(c => F === 'ALL' || c.id === F).map(c => {
+    const rs = O.feuille(rk, all).filter(r => r.ch === c.id), p = rs.filter(r => r.present);
+    const first = p.map(r => r.a.min).sort((a, b) => a - b)[0];
+    return '<div class="card site"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><div class="nm">' + c.nom + '</div><div class="lc">' + c.lieu + ' · ' + c.detail + '</div></div><span class="tag" style="background:' + C[c.id] + '1a;color:' + (c.id === 'ELI' ? '#9A5B00' : C[c.id]) + '">' + ic('map').replace('class="i "', 'class="i" style="width:13px;height:13px"') + c.rayon + ' m</span></div>' +
+      '<div class="bar"><i style="width:' + Math.round(p.length / rs.length * 100) + '%;background:' + C[c.id] + '"></i></div>' +
+      '<div class="row"><span class="muted">Présents</span><b>' + p.length + ' / ' + rs.length + '</b></div>' +
+      '<div class="row"><span class="muted">Retards · absents</span><b>' + rs.filter(r => r.retard).length + ' · ' + rs.filter(r => !r.present).length + '</b></div>' +
+      '<div class="row"><span class="muted">Premier arrivé</span><b>' + O.hmShort(first) + '</b></div>' +
+      '<div class="row"><span class="muted">Coût du jour</span><b>' + O.fcfa(p.reduce((s, r) => s + r.cout, 0)) + '</b></div></div>';
+  }).join('');
+
+  const real = new Set(O.loadReal().filter(p => p.jour === rk).map(p => p.wid));
+  const sorted = rows.slice().sort((a, b) => (real.has(b.w.id) - real.has(a.w.id)) || ((b.alertes.length + (b.retard ? 1 : 0) + (!b.present ? 1 : 0)) - (a.alertes.length + (a.retard ? 1 : 0) + (!a.present ? 1 : 0))) || a.w.id.localeCompare(b.w.id));
+  $('today').innerHTML = '<tr><th>Personne</th><th class="hide-m">Chantier</th><th>Arrivée</th><th>Départ</th><th>Statut</th></tr>' + sorted.map(r =>
+    '<tr><td><div class="who"><div class="av">' + (r.photo ? '<img src="' + r.photo + '" alt="">' : ini(r.w.nom)) + '</div><div><b>' + r.w.nom + '</b>' + (real.has(r.w.id) ? ' <span class="tag t-new" style="font-size:10.5px;padding:1px 7px">nouveau</span>' : '') + '<small>' + r.w.poste + '</small></div></div></td><td class="hide-m">' + chName(r.ch) + '</td><td>' + (r.a ? O.hmShort(r.a.min) : '—') + '</td><td>' + (r.d ? O.hmShort(r.d.min) : (r.present ? '<span class="muted">en cours</span>' : '—')) + '</td><td>' + status(r) + '</td></tr>').join('');
+
+  let A = '';
+  al.forEach(r => r.alertes.forEach(p => { A += '<div class="alertrow">' + ic('alert') + '<div><b>' + r.w.nom + '</b> a pointé son ' + (p.type === 'arrivee' ? 'arrivée' : 'départ') + ' à ' + O.hmShort(p.min) + ', à ' + (p.dist < 1000 ? p.dist + ' m' : (p.dist / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' km') + ' de ' + chName(p.ch) + '.<div class="muted" style="font-size:12.5px">Alerte envoyée au conducteur de travaux. À confirmer avec le chef d\'équipe.</div></div></div>'; }));
+  if (abs.length) A += '<div class="alertrow" style="background:var(--g3)">' + ic('userx') + '<div><b>' + abs.length + ' absent' + (abs.length > 1 ? 's' : '') + '</b> : ' + abs.map(r => r.w.nom + ' (' + chName(r.ch) + ')').join(', ') + '.<div class="muted" style="font-size:12.5px">Le chef d\'équipe est relancé à 9 h 00 pour justifier.</div></div></div>';
+  if (late.length) A += '<div class="alertrow" style="background:var(--o3)">' + ic('clock') + '<div><b>' + late.length + ' retard' + (late.length > 1 ? 's' : '') + '</b> : ' + late.map(r => r.w.nom + ' (+' + r.retard + ' min)').join(', ') + '.</div></div>';
+  $('alerts').innerHTML = A || '<p class="empty">Rien à signaler.</p>';
+
+  // Récapitulatif WhatsApp du soir
+  const allRows = O.feuille(rk, all);
+  let m = '*OEB · Pointage du ' + O.dLong(ref) + '*\n';
+  O.CHANTIERS.forEach(c => { const rs = allRows.filter(r => r.ch === c.id), p = rs.filter(r => r.present); m += '\n🏗 *' + c.nom + '* : ' + p.length + '/' + rs.length + ' présents · ' + O.fcfa(p.reduce((s, r) => s + r.cout, 0)); });
+  const aa = allRows.filter(r => !r.present), ll = allRows.filter(r => r.retard), xx = allRows.filter(r => r.alertes.length), oo = allRows.filter(r => r.present && !r.d);
+  m += '\n\n⏰ Retards : ' + (ll.length ? ll.map(r => r.w.nom + ' +' + r.retard + ' min').join(', ') : 'aucun');
+  m += '\n❌ Absents : ' + (aa.length ? aa.map(r => r.w.nom).join(', ') : 'aucun');
+  m += '\n📍 Hors périmètre : ' + (xx.length ? xx.map(r => r.w.nom).join(', ') : 'aucun');
+  if (oo.length) m += '\n🚪 Départ non pointé : ' + oo.length;
+  m += '\n\n💰 Main-d\'œuvre du jour : *' + O.fcfa(allRows.filter(r => r.present).reduce((s, r) => s + r.cout, 0)) + '*\nDétail et feuille de la semaine : tableau de bord.';
+  $('wa').innerHTML = '<div class="bubble">' + m.replace(/\*(.+?)\*/g, '<b>$1</b>') + '<span class="t">18:00 ✓✓</span></div>';
+
+  // Graphes
+  charts.forEach(c => c.destroy()); charts = [];
+  const lab = days.map(d => O.dShort(d));
+  const per = days.map(d => O.feuille(O.dkey(d), all));
+  const cs = O.CHANTIERS.filter(c => F === 'ALL' || c.id === F);
+  Chart.defaults.font.family = 'Inter, system-ui, sans-serif'; Chart.defaults.color = '#86838C';
+  charts.push(new Chart($('c1'), { type: 'bar', data: { labels: lab, datasets: cs.map(c => ({ label: c.nom, data: per.map(rs => rs.filter(r => r.ch === c.id && r.present).length), backgroundColor: C[c.id], borderRadius: 6, maxBarThickness: 46 })) }, options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true } } }, scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#F1EEE9' } } } } }));
+  charts.push(new Chart($('c2'), { type: 'bar', data: { labels: lab, datasets: cs.map(c => ({ label: c.nom, data: per.map(rs => rs.filter(r => r.ch === c.id && r.present).reduce((s, r) => s + r.cout, 0)), backgroundColor: C[c.id], borderRadius: 6, maxBarThickness: 46 })) }, options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true } }, tooltip: { callbacks: { label: x => x.dataset.label + ' : ' + O.fcfa(x.raw) } } }, scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true, grid: { color: '#F1EEE9' }, ticks: { callback: v => (v / 1000) + ' k' } } } } }));
+
+  // Heures de la semaine
+  $('wk-l').textContent = 'du ' + O.dShort(days[0]) + ' au ' + O.dShort(days[days.length - 1]);
+  const wk = O.W.filter(w => F === 'ALL' || w.ch === F).map(w => {
+    const ds = per.map(rs => rs.find(r => r.w.id === w.id));
+    return { w, ds, h: ds.reduce((s, r) => s + (r.heures || 0), 0), j: ds.filter(r => r.present).length, c: ds.reduce((s, r) => s + r.cout, 0), lt: ds.reduce((s, r) => s + (r.retard ? 1 : 0), 0) };
+  });
+  const tot = wk.reduce((s, x) => s + x.c, 0), th = wk.reduce((s, x) => s + x.h, 0);
+  $('week').innerHTML = '<tr><th>Personne</th>' + days.map(d => '<th class="n hide-m">' + O.dShort(d).slice(0, 4) + '</th>').join('') + '<th class="n">Jours</th><th class="n">Heures</th><th class="n hide-m">Retards</th><th class="n hide-m">Taux/jour (ex.)</th><th class="n">Coût</th></tr>' +
+    wk.map(x => '<tr><td><div class="who"><div class="av">' + ini(x.w.nom) + '</div><div><b>' + x.w.nom + '</b><small>' + x.w.poste + ' · ' + chName(x.w.ch) + '</small></div></div></td>' + x.ds.map(r => '<td class="n hide-m">' + (!r.present ? '<span class="tag t-abs" style="padding:2px 7px">abs.</span>' : r.heures == null ? '<span class="muted">en cours</span>' : O.hmShort(r.heures)) + '</td>').join('') + '<td class="n">' + x.j + '</td><td class="n"><b>' + O.hm(x.h) + '</b></td><td class="n hide-m">' + (x.lt || '—') + '</td><td class="n hide-m">' + O.fcfa(x.w.taux) + '</td><td class="n">' + O.fcfa(x.c) + '</td></tr>').join('') +
+    '<tr style="background:var(--bg)"><td><b>Total</b></td>' + days.map(() => '<td class="hide-m"></td>').join('') + '<td></td><td class="n"><b>' + O.hm(th) + '</b></td><td class="hide-m"></td><td class="hide-m"></td><td class="n"><b>' + O.fcfa(tot) + '</b></td></tr>';
+  window._wk = { wk, days };
+}
+
+$('links').innerHTML = O.CHANTIERS.map(c => { const u = new URL('pointer.html?c=' + c.id, location.href).href; return '<div class="linkbox"><span style="color:' + C[c.id] + '">' + ic('link') + '</span><span style="flex:1"><b>' + c.nom + '</b><br><span class="muted">' + u.replace(/^https?:\/\//, '') + '</span></span><button class="mini" data-u="' + u + '">' + ic('copy') + 'Copier</button></div>'; }).join('');
+document.querySelectorAll('[data-u]').forEach(b => b.onclick = () => { navigator.clipboard && navigator.clipboard.writeText(b.dataset.u); toast('Lien copié'); });
+
+$('rules').innerHTML = [['clock', 'Début ' + O.hmShort(O.HORAIRE.debut) + ', tolérance ' + O.HORAIRE.tolerance + ' min, fin ' + O.hmShort(O.HORAIRE.fin) + ', pause d\'une heure déduite.'], ['target', 'Périmètre GPS : ' + O.CHANTIERS.map(c => c.nom + ' ' + c.rayon + ' m').join(', ') + '. Au-delà, alerte immédiate.'], ['coins', 'Coût : taux journalier par poste (exemple), demi-journée sous 4 h de présence.'], ['msg', 'Récapitulatif WhatsApp au conducteur de travaux à 18 h 00, alerte hors périmètre en direct.']]
+  .map(r => '<div style="display:flex;gap:10px;align-items:flex-start"><span style="color:var(--r)">' + ic(r[0]) + '</span><span>' + r[1] + '</span></div>').join('');
+
+$('exp').onclick = () => {
+  const { wk, days } = window._wk, s = ';';
+  const L = [['OEB - Feuille de pointage de la semaine du ' + O.dShort(days[0]) + ' au ' + O.dShort(days[days.length - 1]) + ' (Démonstration, taux d\'exemple)'], [], ['Nom', 'Poste', 'Chantier'].concat(days.map(d => O.dShort(d) + ' arrivée', ).flatMap((x, i) => [x, O.dShort(days[i]) + ' départ', O.dShort(days[i]) + ' heures'])).concat(['Jours', 'Heures', 'Retards', 'Taux journalier (FCFA, exemple)', 'Coût (FCFA)'])];
+  wk.forEach(x => L.push([x.w.nom, x.w.poste, chName(x.w.ch)].concat(x.ds.flatMap(r => [r.a ? O.hmShort(r.a.min) : 'absent', r.d ? O.hmShort(r.d.min) : '', r.heures == null ? '' : (r.heures / 60).toFixed(2).replace('.', ',')])).concat([x.j, (x.h / 60).toFixed(2).replace('.', ','), x.lt, x.w.taux, x.c])));
+  const csv = '\ufeff' + L.map(r => r.map(v => /[;"\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(s)).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'OEB_pointage_semaine_' + O.dkey(days[0]) + '.csv'; a.click();
+  toast('Feuille de la semaine téléchargée (s\'ouvre dans Excel)');
+};
+$('reset').onclick = () => { O.resetReal(); draw(); toast('Pointages de test effacés'); };
+window.addEventListener('storage', e => e.key === O.KEY && draw());
+setInterval(draw, 30000);
+draw();
+</script>
+</body>
+</html>

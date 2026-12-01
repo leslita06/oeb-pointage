@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>OEB · Pointer sur le chantier</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#E01020">
+<meta property="og:title" content="OEB · Pointage de chantier">
+<meta property="og:description" content="Pointez votre arrivée et votre départ en 20 secondes, depuis le chantier.">
+<link rel="stylesheet" href="assets/style.css?v=4">
+</head>
+<body>
+<div class="app">
+  <div class="demo"><b>Démonstration</b> · noms et horaires d'exemple</div>
+  <div class="app-top">
+    <img class="logo" src="assets/Logo_OEB.png" alt="OEB">
+    <div class="clock"><b id="hh">--:--</b><span id="dd"></span></div>
+  </div>
+  <main id="form">
+    <div class="eyebrow" style="margin-bottom:4px">Pointage de chantier</div>
+    <h2 style="margin-bottom:16px">Bonjour, pointez en 20 secondes</h2>
+
+    <div class="step">
+      <label class="lb" for="who"><span class="n">1</span>Votre nom</label>
+      <select id="who" class="sel"></select>
+    </div>
+
+    <div class="step">
+      <div class="lb" style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;margin-bottom:8px"><span class="n" style="width:22px;height:22px;border-radius:50%;background:var(--r);color:#fff;font-size:12px;display:grid;place-items:center">2</span>Le chantier</div>
+      <div class="sites" id="sites"></div>
+    </div>
+
+    <div class="step">
+      <div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;margin-bottom:8px"><span style="width:22px;height:22px;border-radius:50%;background:var(--r);color:#fff;font-size:12px;display:grid;place-items:center">3</span>Arrivée ou départ</div>
+      <div class="seg">
+        <button class="segbtn" data-t="arrivee" id="t-arr"></button>
+        <button class="segbtn" data-t="depart" id="t-dep"></button>
+      </div>
+    </div>
+
+    <div class="step">
+      <div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;margin-bottom:8px"><span style="width:22px;height:22px;border-radius:50%;background:var(--r);color:#fff;font-size:12px;display:grid;place-items:center">4</span>Votre position</div>
+      <div class="gps" id="gps">
+        <div class="st"><div class="ic" id="gps-ic"></div><div><b id="gps-t">Position en cours…</b><small id="gps-s">Autorisez la localisation si le téléphone le demande.</small></div></div>
+        <div class="gps-tools">
+          <button class="mini" id="g-real"></button>
+          <button class="mini" id="g-in"></button>
+          <button class="mini" id="g-out"></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;margin-bottom:8px"><span style="width:22px;height:22px;border-radius:50%;background:var(--g2);color:#fff;font-size:12px;display:grid;place-items:center">5</span>Photo <span class="muted" style="font-weight:400">(facultatif)</span></div>
+      <label class="photo" id="ph"><span class="ic" id="ph-ic"></span><span><b style="display:block;font-size:14px">Prendre une photo</b><small class="muted">Le poste de travail ou l'équipe</small></span><input type="file" accept="image/*" capture="environment" id="file" hidden></label>
+    </div>
+
+    <button class="go" id="go"></button>
+    <p class="hint">Heure et position enregistrées automatiquement ; elles ne se modifient pas à la main.</p>
+  </main>
+  <main id="ok" hidden></main>
+  <footer class="muted" style="text-align:center;font-size:12px">OEB · Open Eyes eBusiness · <a href="index.html" style="color:var(--r)">Tableau de bord</a></footer>
+</div>
+<div class="toast" id="toast"></div>
+<script src="assets/icons.js?v=4"></script>
+<script src="assets/data.js?v=4"></script>
+<script>
+const O = OEB, $ = id => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+let st = { who: q.get('p') || '', ch: q.get('c') || '', type: '', pos: null, mode: 'real', photo: null };
+
+function tick() { const d = new Date(); $('hh').textContent = O.pad(d.getHours()) + ':' + O.pad(d.getMinutes()); $('dd').textContent = O.dLong(d); }
+tick(); setInterval(tick, 15000);
+
+$('who').innerHTML = '<option value="">Choisir mon nom</option>' + O.CHANTIERS.map(c => '<optgroup label="' + c.nom + '">' + O.W.filter(w => w.ch === c.id).map(w => '<option value="' + w.id + '">' + w.nom + ' · ' + w.poste + '</option>').join('') + '</optgroup>').join('');
+$('who').value = st.who;
+$('who').onchange = e => { st.who = e.target.value; const w = O.W.find(x => x.id === st.who); if (w && !st.ch) { st.ch = w.ch; } guessType(); render(); };
+
+function guessType() {
+  if (!st.who) return;
+  const today = O.dkey(new Date());
+  const mine = O.loadReal().filter(p => p.wid === st.who && p.jour === today);
+  st.type = mine.some(p => p.type === 'arrivee') ? 'depart' : 'arrivee';
+}
+$('t-arr').innerHTML = ic('in') + 'Arrivée'; $('t-dep').innerHTML = ic('out') + 'Départ';
+document.querySelectorAll('.segbtn').forEach(b => b.onclick = () => { st.type = b.dataset.t; render(); });
+$('g-real').innerHTML = ic('target') + 'Ma position';
+$('g-in').innerHTML = ic('pin') + 'Simuler : sur le chantier';
+$('g-out').innerHTML = ic('alert') + 'Simuler : hors périmètre';
+$('g-real').onclick = () => { st.mode = 'real'; locate(); };
+$('g-in').onclick = () => { st.mode = 'in'; simulate(); };
+$('g-out').onclick = () => { st.mode = 'out'; simulate(); };
+$('ph-ic').innerHTML = ic('camera');
+
+function chantier() { return O.CHANTIERS.find(c => c.id === st.ch); }
+function simulate() {
+  const c = chantier() || O.CHANTIERS[0];
+  if (st.mode === 'in') st.pos = { lat: c.lat + 0.0006, lng: c.lng - 0.0004, acc: 12, sim: true };
+  if (st.mode === 'out') st.pos = { lat: c.lat + 0.0150, lng: c.lng + 0.0090, acc: 15, sim: true };
+  render();
+}
+function locate() {
+  st.pos = null; render();
+  if (!navigator.geolocation) { gpsMsg('ko', 'Localisation indisponible', 'Utilisez la simulation pour la démonstration.'); return; }
+  navigator.geolocation.getCurrentPosition(p => { if (st.mode !== 'real') return; st.pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) }; render(); },
+    () => { if (st.mode !== 'real') return; gpsMsg('ko', 'Position refusée ou introuvable', 'Activez la localisation, ou simulez pour la démonstration.'); st.posErr = true; },
+    { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+}
+function gpsMsg(cls, t, s) { $('gps').className = 'gps ' + cls; $('gps-t').textContent = t; $('gps-s').textContent = s; $('gps-ic').innerHTML = ic(cls === 'ok' ? 'check' : cls === 'ko' ? 'alert' : 'pin'); }
+function dist() { const c = chantier(); return (c && st.pos) ? Math.round(O.distance(st.pos.lat, st.pos.lng, c.lat, c.lng)) : null; }
+function fmtD(m) { return m < 1000 ? m + ' m' : (m / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' km'; }
+
+function render() {
+  $('sites').innerHTML = O.CHANTIERS.map(c => '<button class="sitebtn' + (st.ch === c.id ? ' on' : '') + '" data-c="' + c.id + '"><span class="ic">' + ic('building') + '</span><span><b>' + c.nom + '</b><small>' + c.lieu + ' · ' + c.detail + '</small></span></button>').join('');
+  document.querySelectorAll('.sitebtn').forEach(b => b.onclick = () => { st.ch = b.dataset.c; if (st.mode !== 'real') simulate(); else render(); });
+  document.querySelectorAll('.segbtn').forEach(b => b.classList.toggle('on', b.dataset.t === st.type));
+  ['g-real', 'g-in', 'g-out'].forEach(id => $(id).classList.toggle('on', ('g-' + st.mode) === id));
+  const c = chantier(), d = dist();
+  if (!st.pos) { if (!st.posErr || st.mode !== 'real') gpsMsg('', 'Position en cours…', 'Autorisez la localisation si le téléphone le demande.'); }
+  else if (!c) gpsMsg('', 'Position trouvée (± ' + st.pos.acc + ' m)', 'Choisissez le chantier pour vérifier le périmètre.');
+  else if (d <= c.rayon) gpsMsg('ok', 'Sur le chantier ' + c.nom, 'À ' + fmtD(d) + ' du centre, dans le périmètre de ' + c.rayon + ' m' + (st.pos.sim ? ' · simulation' : ''));
+  else gpsMsg('ko', 'Hors périmètre : à ' + fmtD(d), 'Le pointage reste possible, le conducteur de travaux sera alerté' + (st.pos.sim ? ' · simulation' : '') + '.');
+  const ready = st.who && st.ch && st.type && st.pos;
+  $('go').disabled = !ready;
+  $('go').innerHTML = ic(st.type === 'depart' ? 'out' : 'in') + (st.type === 'depart' ? 'Valider mon départ' : 'Valider mon arrivée');
+  if (st.photo) $('ph').innerHTML = '<img src="' + st.photo + '" alt=""><span><b style="display:block;font-size:14px">Photo ajoutée</b><small class="muted">Toucher pour la changer</small></span><input type="file" accept="image/*" capture="environment" id="file" hidden>', $('file').onchange = onFile;
+}
+
+function onFile(e) {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image(), rd = new FileReader();
+  rd.onload = () => { img.onload = () => { const s = 320 / Math.max(img.width, img.height), cv = document.createElement('canvas'); cv.width = img.width * s; cv.height = img.height * s; cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); st.photo = cv.toDataURL('image/jpeg', .7); render(); }; img.src = rd.result; };
+  rd.readAsDataURL(f);
+}
+$('file').onchange = onFile;
+
+$('go').onclick = () => {
+  const c = chantier(), d = dist(), w = O.W.find(x => x.id === st.who), now = new Date();
+  const p = { wid: w.id, ch: c.id, jour: O.dkey(now), type: st.type, min: now.getHours() * 60 + now.getMinutes(), dist: d, dans: d <= c.rayon, lat: +st.pos.lat.toFixed(5), lng: +st.pos.lng.toFixed(5), sim: !!st.pos.sim, ts: now.toISOString() };
+  if (st.photo) p.photo = st.photo;
+  O.addReal(p);
+  const late = st.type === 'arrivee' && p.min > O.HORAIRE.debut + O.HORAIRE.tolerance;
+  $('form').hidden = true; const ok = $('ok'); ok.hidden = false;
+  ok.innerHTML = '<div class="done' + (p.dans ? '' : ' ko') + '"><div class="big">' + ic(p.dans ? 'check' : 'alert') + '</div>' +
+    '<h2>' + (st.type === 'arrivee' ? 'Arrivée' : 'Départ') + ' enregistré' + (st.type === 'arrivee' ? 'e' : '') + '</h2><p class="muted" style="margin-top:4px">Merci ' + w.nom.split(' ')[0] + ', bonne journée.</p>' +
+    '<div class="recap"><div><span>Heure</span><b>' + O.hmShort(p.min) + '</b></div><div><span>Chantier</span><b>' + c.nom + '</b></div><div><span>Position</span><b>' + (p.dans ? 'Dans le périmètre' : 'À ' + fmtD(d) + ' du chantier') + '</b></div>' + (p.photo ? '<div><span>Photo</span><b>Jointe</b></div>' : '') + '</div>' +
+    (p.dans ? '' : '<div class="warn">' + ic('alert') + '<span>Pointage hors du périmètre du chantier : le conducteur de travaux reçoit une alerte sur WhatsApp.</span></div>') +
+    (late ? '<div class="warn" style="background:var(--o3);color:#7a4700;margin-top:8px">' + ic('clock') + '<span>Arrivée après ' + O.hmShort(O.HORAIRE.debut + O.HORAIRE.tolerance) + ' : notée en retard.</span></div>' : '') +
+    '<a class="btn btn-r" style="width:100%;margin-top:18px;padding:15px" href="index.html">' + ic('dash') + 'Voir dans le tableau de bord</a>' +
+    '<button class="btn btn-l" style="width:100%;margin-top:10px;padding:14px" onclick="location.reload()">' + ic('refresh') + 'Faire un autre pointage</button></div>';
+  window.scrollTo(0, 0);
+};
+
+guessType(); render(); locate();
+</script>
+</body>
+</html>
